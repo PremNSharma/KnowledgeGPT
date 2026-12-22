@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KnowledgeGPT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#1b302b;font:16px/1.55 system-ui}
+header,main{max-width:1160px;margin:auto;padding:24px 4%}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{border-bottom:1px solid #dce2da}strong{font-size:21px;letter-spacing:-.8px}a,small,label{color:#48665e;font-size:14px}
+main{display:grid;grid-template-columns:275px 1fr;gap:6%;padding-top:48px}
+aside,article,form{border:1px solid #dce2da;background:white;border-radius:16px;padding:20px;min-width:0}
+aside{align-self:start}h1{font:normal clamp(34px,4vw,54px)/1.1 Georgia;margin:12px 0 26px;letter-spacing:-1px}
+h2{font-size:17px;margin:0 0 14px}button,select{font:inherit;border:0;padding:10px 15px;border-radius:9px;background:#e7f0ea;color:#175442;cursor:pointer}
+button:hover{filter:brightness(.95)}button:disabled{opacity:.6}button.primary{background:#12604e;color:white}
+textarea{width:100%;resize:vertical;min-height:80px;border:0;font:inherit;color:inherit}section{min-width:0}
+#files{max-height:380px;overflow:auto;margin-top:16px}#files div{border-top:1px solid #eee;padding:9px 0;font-size:14px}
+span,p,b{overflow-wrap:anywhere}#files button{padding:4px 9px}article{margin:12px 0}article p{white-space:pre-wrap;margin-bottom:0}
+#answer{font:24px/1.45 Georgia}#status{color:#52695f;font-size:14px}aside>button{width:100%;margin-top:8px}
+@media(max-width:740px){main{grid-template-columns:1fr;gap:24px;padding-top:22px}#files{max-height:135px}}
+</style>
+<header><strong>KnowledgeGPT</strong><a href="/docs">API reference ↗</a></header>
+<main>
+<aside><h2 id="count">Documents</h2><small>PDF, TXT or MD · 5 MiB each</small>
+<input id="picker" type="file" multiple accept=".pdf,.txt,.md" hidden>
+<button id="upload" class="primary">+ Add documents</button>
+<button id="rebuild">Rebuild index</button><div id="files"></div></aside>
+<section><small>WORKSPACE / LOCAL LIBRARY</small><h1>Ask your documents</h1>
+<form id="query"><textarea id="question" aria-label="Your question" required maxlength="400" placeholder="When should I submit travel expenses?"></textarea>
+<div class="row"><select id="mode" aria-label="Mode"><option value="ask">Answer</option><option value="search">Search only</option></select>
+<button class="primary">Run →</button></div></form>
+<p id="status" role="status"></p><p id="answer"></p><div id="sources"></div></section>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+function add(parent,tag,text){
+ const node=document.createElement(tag)
+ node.textContent=text
+ parent.append(node)
+ return node
+}
+async function request(url,options){
+ const response=await fetch(url,options)
+ const data=await response.json()
+ if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check the request and try again.')
+ return data
+}
+async function run(work){
+ el('answer').textContent=''
+ el('sources').replaceChildren()
+ el('status').textContent='Working… First use may download model files.'
+ document.querySelectorAll('button').forEach(b=>b.disabled=true)
+ try{el('status').textContent=await work()}
+ catch(error){el('status').textContent=error.message}
+ finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+async function refresh(){
+ const docs=await request('/documents')
+ el('count').textContent='Documents · '+docs.length
+ el('files').replaceChildren()
+ for(const doc of docs){
+  const row=add(el('files'),'div','')
+  row.className='row'
+  add(row,'span',doc.name)
+  const remove=add(row,'button','×')
+  remove.setAttribute('aria-label','Remove '+doc.name)
+  remove.onclick=()=>{if(confirm('Delete '+doc.name+' from this library?'))run(async()=>{
+   await request('/documents/'+doc.id,{method:'DELETE'})
+   await refresh()
+   return 'Document removed.'
+  })}
+ }
+ return docs.length?'Ready for questions.':'Add the three files from samples to try a question.'
+}
+el('upload').onclick=()=>el('picker').click()
+el('picker').onchange=()=>run(async()=>{
+ let count=0,errors=[]
+ for(const file of el('picker').files){
+  const body=new FormData()
+  body.append('file',file)
+  try{const doc=await request('/documents',{method:'POST',body});count+=Number(doc.created)}
+  catch(e){errors.push(file.name+' — '+e.message)}
+ }
+ el('picker').value=''
+ await refresh()
+ return count+' new documents. '+errors.join(' ')
+})
+el('rebuild').onclick=()=>run(async()=>{
+ const data=await request('/index',{method:'POST'})
+ return data.indexed+' passages indexed.'
+})
+el('query').onsubmit=event=>{
+ event.preventDefault()
+ run(async()=>{
+  const data=await request('/'+el('mode').value,{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({question:el('question').value})})
+  el('answer').textContent=data.answer||''
+  for(const s of data.sources){
+   const card=add(el('sources'),'article','')
+   add(card,'b',s.name+' · p. '+s.page+' · similarity '+s.score.toFixed(2))
+   add(card,'p',s.body)
+  }
+  return data.sources.length+' passages · '+data.retrieval_ms+' ms retrieval'
+ })
+}
+run(refresh)
+</script>
+</html>

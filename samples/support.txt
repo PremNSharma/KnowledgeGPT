@@ -1,0 +1,3 @@
+Service desk | Device replacement
+
+For a damaged laptop, open a Hardware ticket in the service desk and include the asset tag. The IT team issues a loaner within two business days. Return the loaner within five business days of receiving a replacement.
